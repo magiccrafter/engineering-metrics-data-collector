@@ -1,5 +1,5 @@
 use crate::client::gitlab_graphql_client::GitlabGraphQLError;
-use crate::client::gitlab_rest_client::GitlabRestError;
+use crate::client::gitlab_rest_client::{Change, GitlabRestError};
 use crate::component::import_progress::ImportProgressHandler;
 use crate::context::GitlabContext;
 use genai::adapter::AdapterKind;
@@ -530,22 +530,7 @@ impl MergeRequestHandler {
             .await
             .map_err(|e| AiSummaryError::Failed(e.to_string()))?;
 
-        // Convert changes to string representation, limited to configured max characters
-        let mut changes_diff = String::new();
-        let max_chars = self.context.ai_max_context_chars;
-
-        for change in changes.iter() {
-            let file_diff = format!("File: {}\nDiff:\n{}\n\n", change.new_path, change.diff);
-            if changes_diff.len() + file_diff.len() > max_chars {
-                // Add as much as we can from this file
-                let remaining = max_chars.saturating_sub(changes_diff.len());
-                if remaining > 0 {
-                    changes_diff.push_str(&file_diff[..remaining.min(file_diff.len())]);
-                }
-                break;
-            }
-            changes_diff.push_str(&file_diff);
-        }
+        let changes_diff = build_changes_diff(&changes, self.context.ai_max_context_chars);
 
         let prompt = format!(
             r#"You are an expert Code Reviewer and Release Manager. Analyze the provided PR metadata (title, description, and code changes).
@@ -640,5 +625,66 @@ PR Changes:
         Err(last_error.unwrap_or_else(|| {
             AiSummaryError::Failed("AI summary generation failed after all retries".to_string())
         }))
+    }
+}
+
+/// Renders the MR's file diffs as text for the AI prompt, capped at `max_bytes` bytes.
+fn build_changes_diff(changes: &[Change], max_bytes: usize) -> String {
+    let mut changes_diff = String::new();
+
+    for change in changes {
+        let file_diff = format!("File: {}\nDiff:\n{}\n\n", change.new_path, change.diff);
+        if changes_diff.len() + file_diff.len() > max_bytes {
+            // Add as much as we can from this file, without splitting a multi-byte char
+            let remaining = max_bytes.saturating_sub(changes_diff.len());
+            changes_diff.push_str(&file_diff[..file_diff.floor_char_boundary(remaining)]);
+            break;
+        }
+        changes_diff.push_str(&file_diff);
+    }
+
+    changes_diff
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn change(path: &str, diff: &str) -> Change {
+        Change {
+            diff: diff.to_string(),
+            new_path: path.to_string(),
+            old_path: path.to_string(),
+        }
+    }
+
+    #[test]
+    fn includes_all_diffs_when_they_fit() {
+        let changes = [change("a.rs", "+a"), change("b.rs", "+b")];
+
+        let diff = build_changes_diff(&changes, 1000);
+
+        assert_eq!(diff, "File: a.rs\nDiff:\n+a\n\nFile: b.rs\nDiff:\n+b\n\n");
+    }
+
+    #[test]
+    fn truncates_to_the_limit_and_skips_later_files() {
+        let changes = [change("a.rs", "+aaaaaaaaaa"), change("b.rs", "+b")];
+
+        let diff = build_changes_diff(&changes, 20);
+
+        // 17-byte header + 3 bytes of the diff
+        assert_eq!(diff, "File: a.rs\nDiff:\n+aa");
+    }
+
+    #[test]
+    fn truncates_on_a_char_boundary_inside_a_multibyte_char() {
+        // "File: a.rs\nDiff:\n" is 17 bytes; '─' is 3 bytes (17..20), so a 19-byte
+        // limit falls inside it and must back off to the char boundary at 17.
+        let changes = [change("a.rs", "──")];
+
+        let diff = build_changes_diff(&changes, 19);
+
+        assert_eq!(diff, "File: a.rs\nDiff:\n");
     }
 }
