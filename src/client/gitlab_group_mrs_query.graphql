@@ -1,4 +1,4 @@
-query GroupMergeReqs($group_full_path: ID!, $updated_after: Time!, $after: String) {
+query GroupMergeReqs($group_full_path: ID!, $merged_after: Time!, $after: String) {
   queryComplexity {
     score
     limit
@@ -10,7 +10,12 @@ query GroupMergeReqs($group_full_path: ID!, $updated_after: Time!, $after: Strin
       includeSubgroups: true
       first: 50
       after: $after
-      updatedAfter: $updated_after
+      # mergedAfter (not updatedAfter): the collector only stores MRs merged since the
+      # cutoff, so let GitLab filter them. updatedAfter also returns open, closed and old
+      # merged MRs that were merely touched (comments, labels, bulk rewrites), which were
+      # fetched only to be discarded. Switch back to updatedAfter if the collector ever
+      # needs to track open MRs or post-merge changes (late approvals, label edits).
+      mergedAfter: $merged_after
       sort: CREATED_DESC
     ) {
       count

@@ -165,13 +165,13 @@ impl MergeRequestHandler {
     pub async fn fetch_group_merge_requests(
         &self,
         group_full_path: &str,
-        updated_after: &str,
+        merged_after: &str,
         after_pointer_token: Option<String>,
     ) -> Result<MergeRequestsWithPageInfo, MergeRequestError> {
         let group_data = self
             .context
             .gitlab_graphql_client
-            .fetch_group_merge_requests(group_full_path, updated_after, after_pointer_token)
+            .fetch_group_merge_requests(group_full_path, merged_after, after_pointer_token)
             .await?;
 
         let mut merge_requests: Vec<MergeRequest> = Vec::new();
@@ -403,8 +403,8 @@ impl MergeRequestHandler {
 
             let mut batch_processed = 0;
             for mut merge_request in res.merge_requests {
-                // Only process MRs that were merged after the effective_updated_after time
-                // This ensures we don't re-process old MRs that were just updated (e.g., commented on)
+                // The query already filters on mergedAfter; keep this as a safety net so only
+                // MRs merged at or after the cutoff are ever processed.
                 match merge_request.merged_at {
                     Some(merged_at) if merged_at >= effective_updated_after => {}
                     _ => continue,

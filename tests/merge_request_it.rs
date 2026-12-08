@@ -10,7 +10,7 @@ use serde_json::json;
 use sqlx::Row;
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
-use wiremock::matchers::{method, path};
+use wiremock::matchers::{body_partial_json, body_string_contains, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 #[tokio::test]
@@ -30,8 +30,15 @@ async fn should_successfully_import_merge_requests_from_gitlab_to_the_database()
 
     let graphql_mock_server = MockServer::start().await;
     let graphql_mock_server_response = get_graphql_query_response_mock().await;
+    // The query must filter on mergedAfter with the cutoff passed to the import,
+    // otherwise GitLab returns every MR merely updated since the cutoff.
     Mock::given(method("POST"))
+        .and(body_string_contains("mergedAfter: $merged_after"))
+        .and(body_partial_json(
+            json!({ "variables": { "merged_after": "2020-03-01T00:00:00Z" } }),
+        ))
         .respond_with(ResponseTemplate::new(200).set_body_string(graphql_mock_server_response))
+        .expect(1..)
         .mount(&graphql_mock_server)
         .await;
 

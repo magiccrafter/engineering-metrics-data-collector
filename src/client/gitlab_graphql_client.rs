@@ -55,12 +55,12 @@ impl GitlabGraphQLClient {
     pub async fn fetch_group_merge_requests(
         &self,
         group_full_path: &str,
-        updated_after: &str,
+        merged_after: &str,
         after_pointer_token: Option<String>,
     ) -> Result<group_merge_reqs::GroupMergeReqsGroup, GitlabGraphQLError> {
         let variables = group_merge_reqs::Variables {
             group_full_path: group_full_path.to_string(),
-            updated_after: updated_after.to_string(),
+            merged_after: merged_after.to_string(),
             after: after_pointer_token,
         };
 

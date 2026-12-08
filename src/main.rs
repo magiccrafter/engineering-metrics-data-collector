@@ -76,7 +76,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .fetch_last_successfull_collector_run()
         .await?;
     let updated_after = match &last_successful_collector_run {
-        Some(run) => run.last_successful_run_completed_at.format(&Rfc3339)?,
+        // Use the previous run's start (not completion) time as the cutoff: an MR merged
+        // while that run was paging past it would otherwise fall between the two runs.
+        // Re-fetching MRs merged during the previous run is harmless (they are upserted).
+        Some(run) => run.last_successful_run_started_at.format(&Rfc3339)?,
         None => {
             // Check for INITIAL_INGESTION_DATE env var, otherwise use current time
             env::var("INITIAL_INGESTION_DATE")
@@ -90,7 +93,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "Last successful collector run: {:?}",
         last_successful_collector_run
     );
-    println!("Fetching data updated after: {}", updated_after);
+    println!("Fetching merge requests merged after: {}", updated_after);
 
     let context = GitlabContext {
         store: store.clone(),

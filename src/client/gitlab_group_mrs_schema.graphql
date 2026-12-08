@@ -18,7 +18,8 @@ type Group {
   mergeRequests(
     includeSubgroups: Boolean!
     first: Int!
-    updatedAfter: Time!
+    updatedAfter: Time
+    mergedAfter: Time
     after: String
     sort: String!
   ): MergeRequestConnection!
